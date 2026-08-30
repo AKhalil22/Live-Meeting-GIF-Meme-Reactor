@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Meeting GIF Meme Reactor</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #0f1115;
+      color: #f5f7fb;
+    }
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    h1 { margin-top: 0; }
+    .controls {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    input, button {
+      font: inherit;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #2f3542;
+      background: #1b1f2a;
+      color: #f5f7fb;
+    }
+    button {
+      cursor: pointer;
+      width: fit-content;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .status {
+      margin: 8px 0;
+      color: #a9b0c3;
+      min-height: 1.2em;
+    }
+    .transcript {
+      margin: 8px 0 16px;
+      color: #d8def2;
+      min-height: 2.4em;
+    }
+    .gif-wrap {
+      min-height: 340px;
+      border: 1px solid #2f3542;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: #161a22;
+      padding: 16px;
+    }
+    img {
+      max-width: 100%;
+      max-height: 560px;
+      border-radius: 8px;
+    }
+    .small { font-size: 0.9rem; color: #a9b0c3; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Live Meeting GIF Meme Reactor</h1>
+    <p class="small">Chrome-only toy: mic → spoken words → keyword → Tenor GIF.</p>
+
+    <div class="controls">
+      <label for="tenorKey">Tenor API Key</label>
+      <input id="tenorKey" type="password" placeholder="Paste your Tenor API key" />
+      <div>
+        <button id="startBtn">Start listening</button>
+        <button id="stopBtn" disabled>Stop</button>
+      </div>
+    </div>
+
+    <div id="status" class="status">Idle</div>
+    <div id="transcript" class="transcript"></div>
+    <div id="gifWrap" class="gif-wrap">
+      <span class="small">Your GIF will appear here.</span>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const statusEl = document.getElementById('status');
+      const transcriptEl = document.getElementById('transcript');
+      const gifWrap = document.getElementById('gifWrap');
+      const keyInput = document.getElementById('tenorKey');
+      const startBtn = document.getElementById('startBtn');
+      const stopBtn = document.getElementById('stopBtn');
+
+      if (!SpeechRecognition) {
+        statusEl.textContent = 'SpeechRecognition is not available. Open this in Chrome.';
+        startBtn.disabled = true;
+        return;
+      }
+
+      const recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      recognition.interimResults = false;
+      recognition.lang = 'en-US';
+
+      let lastKeyword = '';
+
+      function extractKeyword(text) {
+        const words = (text.toLowerCase().match(/[a-z0-9']+/g) || []).filter((w) => w.length > 2);
+        if (!words.length) return '';
+        return words[words.length - 1];
+      }
+
+      async function searchTenor(keyword) {
+        const key = keyInput.value.trim();
+        if (!key) {
+          statusEl.textContent = 'Add your Tenor API key first.';
+          return;
+        }
+        if (!keyword || keyword === lastKeyword) return;
+        lastKeyword = keyword;
+        statusEl.textContent = `Searching Tenor for: "${keyword}"`;
+
+        const url = new URL('https://tenor.googleapis.com/v2/search');
+        url.searchParams.set('q', keyword);
+        url.searchParams.set('key', key);
+        url.searchParams.set('client_key', 'live-meeting-gif-reactor');
+        url.searchParams.set('limit', '1');
+        url.searchParams.set('media_filter', 'gif');
+
+        try {
+          const response = await fetch(url.toString());
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          const gifUrl = data?.results?.[0]?.media_formats?.gif?.url;
+
+          if (!gifUrl) {
+            statusEl.textContent = `No GIF found for "${keyword}".`;
+            return;
+          }
+
+          gifWrap.innerHTML = '';
+          const img = document.createElement('img');
+          img.src = gifUrl;
+          img.alt = `GIF for ${keyword}`;
+          gifWrap.appendChild(img);
+          statusEl.textContent = `Showing GIF for "${keyword}"`;
+        } catch (error) {
+          statusEl.textContent = `Tenor request failed: ${error.message}`;
+        }
+      }
+
+      recognition.onstart = () => {
+        statusEl.textContent = 'Listening...';
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+      };
+
+      recognition.onend = () => {
+        statusEl.textContent = 'Stopped.';
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
+      };
+
+      recognition.onerror = (event) => {
+        statusEl.textContent = `Speech error: ${event.error}`;
+      };
+
+      recognition.onresult = (event) => {
+        const last = event.results[event.results.length - 1];
+        const transcript = (last?.[0]?.transcript || '').trim();
+        if (!transcript) return;
+
+        transcriptEl.textContent = `You said: "${transcript}"`;
+        const keyword = extractKeyword(transcript);
+        void searchTenor(keyword);
+      };
+
+      startBtn.addEventListener('click', () => {
+        lastKeyword = '';
+        transcriptEl.textContent = '';
+        recognition.start();
+      });
+
+      stopBtn.addEventListener('click', () => {
+        recognition.stop();
+      });
+    })();
+  </script>
+</body>
+</html>
